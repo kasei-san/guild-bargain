@@ -25,9 +25,11 @@ def _normalize_batch(card_names: list[str]) -> list[str]:
 ["正規化されたカード名1", "正規化されたカード名2", ...]"""
 
     result = subprocess.run(
-        ["claude", "-p", prompt],
+        ["claude", "-p"],
+        input=prompt,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
     )
     if result.returncode != 0:

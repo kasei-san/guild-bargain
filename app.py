@@ -7,7 +7,7 @@ from cache import cleanup_expired
 from scraper import fetch_all_cards
 from solver import load_shipping_rules, solve
 from normalizer import _normalize_batch, BATCH_SIZE
-from advisor import generate_advice
+from advisor import generate_advice, continue_advice
 
 cleanup_expired()
 
@@ -129,6 +129,12 @@ if "run_advice" not in st.session_state:
     st.session_state.run_advice = False
 if "advice" not in st.session_state:
     st.session_state.advice = None
+if "advice_session_id" not in st.session_state:
+    st.session_state.advice_session_id = None
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = []
+if "pending_chat_message" not in st.session_state:
+    st.session_state.pending_chat_message = None
 
 # --- 正規化完了通知 ---
 if st.session_state.normalize_done:
@@ -273,6 +279,8 @@ if st.session_state.run_optimize:
 
     # session_stateに結果を保存（前回のアドバイスはクリア）
     st.session_state.advice = None
+    st.session_state.advice_session_id = None
+    st.session_state.chat_history = []
     st.session_state.result = result
     st.session_state.price_data = price_data
     st.session_state.card_names_for_advice = card_names
@@ -327,19 +335,49 @@ if st.session_state.result is not None:
         st.subheader("購入アドバイス")
         st.markdown(st.session_state.advice)
 
+        # --- チャット履歴表示 ---
+        for msg in st.session_state.chat_history:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+
+        # --- 追加質問の入力 ---
+        chat_input = st.chat_input(
+            "アドバイスについて質問する...",
+            disabled=st.session_state.pending_chat_message is not None,
+        )
+        if chat_input:
+            st.session_state.chat_history.append({"role": "user", "content": chat_input})
+            st.session_state.pending_chat_message = chat_input
+            st.rerun()
+
 # --- アドバイス生成処理 ---
 if st.session_state.run_advice:
     st.session_state.run_advice = False
     with st.status("アドバイスを生成中...", expanded=True) as status:
         try:
-            advice = generate_advice(
+            advice, session_id = generate_advice(
                 st.session_state.card_names_for_advice,
                 st.session_state.price_data,
                 st.session_state.result,
                 st.session_state.shipping_rules,
             )
             st.session_state.advice = advice
+            st.session_state.advice_session_id = session_id
             status.update(label="アドバイス生成完了", state="complete")
         except Exception as e:
             st.error(f"Claude API エラー: {e}")
+    st.rerun()
+
+# --- チャット追加質問への回答生成 ---
+if st.session_state.pending_chat_message is not None:
+    message = st.session_state.pending_chat_message
+    with st.spinner("回答を生成中..."):
+        try:
+            reply = continue_advice(st.session_state.advice_session_id, message)
+            st.session_state.chat_history.append({"role": "assistant", "content": reply})
+        except Exception as e:
+            st.session_state.chat_history.append(
+                {"role": "assistant", "content": f"エラー: {e}"}
+            )
+    st.session_state.pending_chat_message = None
     st.rerun()
