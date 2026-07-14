@@ -2,6 +2,25 @@
 
 import json
 import subprocess
+import uuid
+
+
+def _run_claude(prompt: str, session_id: str, resume: bool) -> str:
+    """claude -p をセッションID付きで実行する"""
+    cmd = ["claude", "-p"]
+    cmd += ["-r", session_id] if resume else ["--session-id", session_id]
+
+    result = subprocess.run(
+        cmd,
+        input=prompt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"claude CLI エラー: {result.stderr}")
+    return result.stdout
 
 
 def generate_advice(
@@ -9,8 +28,8 @@ def generate_advice(
     price_data: dict[str, list[dict]],
     solution: dict,
     shipping_rules: dict,
-) -> str:
-    """最適解をもとに購入アドバイスを生成する"""
+) -> tuple[str, str]:
+    """最適解をもとに購入アドバイスを生成する。(アドバイス本文, セッションID) を返す"""
 
     # 価格データを上位5件ずつに絞る（トークン節約）
     trimmed = {}
@@ -40,14 +59,13 @@ def generate_advice(
 2. **代替プラン**: 少し高くなるが店数が少ない案など、トレードオフがあれば1〜2案提示。なければ省略。
 3. **コスト削減レコメンド**: 「このカードを諦めれば X 円安くなる」「別のショップにまとめれば送料を節約できる」等のヒント。なければ省略。
 
-簡潔に、実用的な情報だけ出力してください。"""
+簡潔に、実用的な情報だけ出力してください。この後、あなたに追加で質問することがあります。"""
 
-    result = subprocess.run(
-        ["claude", "-p", prompt],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"claude CLI エラー: {result.stderr}")
-    return result.stdout
+    session_id = str(uuid.uuid4())
+    advice = _run_claude(prompt, session_id, resume=False)
+    return advice, session_id
+
+
+def continue_advice(session_id: str, message: str) -> str:
+    """既存のアドバイスセッションに追加で質問し、回答を得る"""
+    return _run_claude(message, session_id, resume=True)
