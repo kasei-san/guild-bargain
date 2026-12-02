@@ -1,4 +1,4 @@
 requests
 beautifulsoup4
-pulp<4
+pulp>=3,<4
 streamlit
